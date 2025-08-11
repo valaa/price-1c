@@ -18,7 +18,7 @@ import { Separator } from "./components/ui/separator";
 import { toast } from "sonner";
 import { Toaster } from "./components/ui/sonner";
 
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
+const BACKEND_URL = process.env.REACT_APP_BACKEND_URL || "";
 const API = `${BACKEND_URL}/api`;
 
 // Main App Component
@@ -104,6 +104,16 @@ const PIMSystem = ({ activeTab, setActiveTab }) => {
                   XML Выгрузка
                 </Button>
               </li>
+              <li>
+                <Button
+                  variant={activeTab === "sales" ? "default" : "ghost"}
+                  className="w-full justify-start"
+                  onClick={() => setActiveTab("sales")}
+                >
+                  <BarChart3 className="mr-2 h-4 w-4" />
+                  Продажи
+                </Button>
+              </li>
             </ul>
           </div>
         </nav>
@@ -114,6 +124,7 @@ const PIMSystem = ({ activeTab, setActiveTab }) => {
           {activeTab === "products" && <ProductsPage />}
           {activeTab === "categories" && <CategoriesPage />}
           {activeTab === "export" && <XMLExportPage />}
+          {activeTab === "sales" && <SalesPage />}
         </main>
       </div>
     </div>
@@ -1467,6 +1478,180 @@ const XMLExportPage = () => {
 </products>`}
               </pre>
             </div>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+};
+
+// Sales Page Component
+const SalesPage = () => {
+  const [loading, setLoading] = useState(false);
+  const [period, setPeriod] = useState("month");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [series, setSeries] = useState([]);
+  const [brands, setBrands] = useState([]);
+  const [topItems, setTopItems] = useState([]);
+  const [recommendations, setRecommendations] = useState([]);
+
+  useEffect(() => {
+    fetchAll();
+  }, [period, dateFrom, dateTo]);
+
+  const fetchAll = async () => {
+    setLoading(true);
+    try {
+      const params = {};
+      if (dateFrom) params.date_from = dateFrom;
+      if (dateTo) params.date_to = dateTo;
+      const [aggRes, brandRes, topRes, recRes] = await Promise.all([
+        axios.get(`${API}/sales/aggregate`, { params: { ...params, group_by: period } }),
+        axios.get(`${API}/sales/brands`, { params }),
+        axios.get(`${API}/sales/top-items`, { params: { ...params, limit: 10 } }),
+        axios.get(`${API}/sales/recommendations`),
+      ]);
+      setSeries(aggRes.data || []);
+      setBrands(brandRes.data || []);
+      setTopItems(topRes.data || []);
+      setRecommendations(recRes.data || []);
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Lazy import to avoid top-level import churn
+  const { Line, Pie, Bar } = require("react-chartjs-2");
+  const { Chart, CategoryScale, LinearScale, PointElement, LineElement, ArcElement, BarElement, Tooltip, Legend, TimeScale } = require("chart.js");
+  Chart.register(CategoryScale, LinearScale, PointElement, LineElement, ArcElement, BarElement, Tooltip, Legend, TimeScale);
+
+  const lineData = {
+    labels: series.map((p) => p.period),
+    datasets: [
+      {
+        label: "Выручка",
+        data: series.map((p) => p.total_sales),
+        borderColor: "#4f46e5",
+        backgroundColor: "rgba(79,70,229,0.2)",
+      },
+      {
+        label: "Кол-во",
+        data: series.map((p) => p.total_qty),
+        borderColor: "#10b981",
+        backgroundColor: "rgba(16,185,129,0.2)",
+        yAxisID: "y1",
+      },
+    ],
+  };
+
+  const lineOptions = {
+    responsive: true,
+    interaction: { mode: "index", intersect: false },
+    stacked: false,
+    scales: {
+      y: { type: "linear", position: "left" },
+      y1: { type: "linear", position: "right", grid: { drawOnChartArea: false } },
+    },
+  };
+
+  const pieData = {
+    labels: brands.map((b) => b.brand || "—"),
+    datasets: [
+      {
+        label: "Выручка по брендам",
+        data: brands.map((b) => b.total_sales),
+        backgroundColor: [
+          "#6366f1", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#06b6d4", "#84cc16",
+        ],
+      },
+    ],
+  };
+
+  return (
+    <div className="space-y-6">
+      <Card>
+        <CardHeader>
+          <CardTitle>Аналитика продаж</CardTitle>
+          <CardDescription>Агрегации по времени, брендам и топ-товарам</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4">
+            <div className="col-span-1">
+              <Label>Период</Label>
+              <select className="w-full border rounded p-2" value={period} onChange={(e) => setPeriod(e.target.value)}>
+                <option value="day">День</option>
+                <option value="week">Неделя</option>
+                <option value="month">Месяц</option>
+              </select>
+            </div>
+            <div>
+              <Label>Дата с</Label>
+              <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
+            </div>
+            <div>
+              <Label>Дата по</Label>
+              <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
+            </div>
+            <div className="flex items-end">
+              <Button onClick={fetchAll} disabled={loading}>{loading ? "Обновление..." : "Обновить"}</Button>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="p-4 bg-white rounded border">
+              <Line data={lineData} options={lineOptions} height={120} />
+            </div>
+            <div className="p-4 bg-white rounded border">
+              <Pie data={pieData} />
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <Card>
+          <CardHeader>
+            <CardTitle>Топ товары</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Товар</TableHead>
+                  <TableHead>Бренд</TableHead>
+                  <TableHead className="text-right">Выручка</TableHead>
+                  <TableHead className="text-right">Кол-во</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {topItems.map((t, i) => (
+                  <TableRow key={`${t.item_name}-${i}`}>
+                    <TableCell>{t.item_name}</TableCell>
+                    <TableCell>{t.brand || "—"}</TableCell>
+                    <TableCell className="text-right">{Number(t.total_sales).toLocaleString()}</TableCell>
+                    <TableCell className="text-right">{Number(t.total_qty).toLocaleString()}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Рекомендации</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ul className="space-y-2">
+              {recommendations.map((r, i) => (
+                <li key={i} className="p-3 border rounded">
+                  <div className="font-medium">{r.item_name} {r.brand ? `(${r.brand})` : ""}</div>
+                  <div className="text-sm text-gray-600">{r.recommendation} — {r.reason}</div>
+                </li>
+              ))}
+            </ul>
           </CardContent>
         </Card>
       </div>
