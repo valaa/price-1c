@@ -21,9 +21,7 @@ ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
 # MongoDB connection
-mongo_url = os.environ['MONGO_URL']
-client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ['DB_NAME']]
+from .db import db, client
 
 # Create uploads directory
 UPLOAD_DIR = Path("/app/uploads")
@@ -559,7 +557,9 @@ async def export_xml(
     return Response(content=xml_str, media_type="application/xml")
 
 # Include the router in the main app
+from .sales import sales_router
 app.include_router(api_router)
+app.include_router(sales_router)
 
 app.add_middleware(
     CORSMiddleware,

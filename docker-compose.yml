@@ -1,0 +1,67 @@
+version: '3.9'
+services:
+  mongo:
+    image: mongo:6
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+  redis:
+    image: redis:7
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+  backend:
+    build: ./backend
+    environment:
+      - MONGO_URL=mongodb://mongo:27017
+      - DB_NAME=appdb
+      - SALES_DIR=/app/uploads/sales
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/1
+    volumes:
+      - ./uploads:/app/uploads
+    depends_on:
+      - mongo
+    ports:
+      - "8000:8000"
+    command: uvicorn backend.server:app --host 0.0.0.0 --port 8000
+  celery:
+    build: ./backend
+    environment:
+      - MONGO_URL=mongodb://mongo:27017
+      - DB_NAME=appdb
+      - SALES_DIR=/app/uploads/sales
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/1
+    depends_on:
+      - backend
+      - redis
+    command: celery -A backend.celery_app.celery_app worker -l info
+  beat:
+    build: ./backend
+    environment:
+      - MONGO_URL=mongodb://mongo:27017
+      - DB_NAME=appdb
+      - SALES_DIR=/app/uploads/sales
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/1
+    depends_on:
+      - celery
+    command: celery -A backend.celery_app.celery_app beat -l info
+  nginx:
+    build: ./nginx
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+      - frontend
+  frontend:
+    build: ./frontend
+    environment:
+      - REACT_APP_BACKEND_URL=http://localhost:80
+    depends_on:
+      - backend
+volumes:
+  mongo_data: {}
